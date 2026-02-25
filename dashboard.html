@@ -1,0 +1,173 @@
+{% extends 'base.html' %}
+{% block title %} — Dashboard{% endblock %}
+
+{% block body %}
+<div class="app-shell">
+
+  <!-- ── HEADER ─────────────────────────────────── -->
+  <header class="app-header">
+    <div class="hdr-brand">🎪 <span>Habit Carnival</span></div>
+
+    <!-- XP BAR (centre) -->
+    <div class="hdr-xp">
+      <div class="lvl-badge" id="lvlBadge">LV {{ user.level }}</div>
+      <div class="xp-rail">
+        <div class="xp-track">
+          <div class="xp-bar" id="xpBar" style="width:{{ user.xp_percent }}%"></div>
+        </div>
+        <span class="xp-txt" id="xpTxt">{{ user.xp_in_level }}/100 XP</span>
+      </div>
+    </div>
+
+    <!-- Right -->
+    <div class="hdr-right">
+      <span class="hdr-user">{{ user.username }}</span>
+      <a href="{{ url_for('auth.logout') }}" class="btn-logout">Exit 🚪</a>
+    </div>
+  </header>
+
+  <!-- ── CANVAS background particles ────────────── -->
+  <canvas id="bgCanvas"></canvas>
+
+  <!-- ── MAIN ───────────────────────────────────── -->
+  <main class="app-main">
+
+    <!-- Stat chips -->
+    <div class="stat-row">
+      <div class="chip"><span class="chip-ic">⭐</span><span class="chip-v" id="cLvl">{{ user.level }}</span><span class="chip-l">Level</span></div>
+      <div class="chip"><span class="chip-ic">⚡</span><span class="chip-v" id="cXP">{{ user.xp }}</span><span class="chip-l">Total XP</span></div>
+      <div class="chip"><span class="chip-ic">🎯</span><span class="chip-v" id="cHabits">{{ habits|length }}</span><span class="chip-l">Habits</span></div>
+      <div class="chip"><span class="chip-ic">✅</span><span class="chip-v" id="cDone">{{ habits|selectattr('completed_today')|list|length }}</span><span class="chip-l">Done Today</span></div>
+      <div class="chip"><span class="chip-ic">🔥</span><span class="chip-v" id="cBest">{{ (habits|map(attribute='streak')|list|max) if habits else 0 }}</span><span class="chip-l">Best Streak</span></div>
+    </div>
+
+    <!-- Notification permission banner (JS renders if needed) -->
+    <div id="notifBanner"></div>
+
+    <!-- ── ADD HABIT FORM ─── -->
+    <section class="add-section card-panel">
+      <h2 class="sec-title">🎠 Add New Habit Stall</h2>
+
+      <div class="emoji-picker" id="emojiPicker">
+        {% for e in ['🎯','💪','📚','🏃','🧘','💧','🍎','😴','🎵','✍️','🧠','🌟','🏋️','🎮','🚴','🎨'] %}
+        <span class="epick {% if loop.first %}epick-sel{% endif %}" data-e="{{ e }}">{{ e }}</span>
+        {% endfor %}
+      </div>
+
+      <div class="add-row">
+        <input id="inName" type="text"  class="hc-input" placeholder="Habit name…" maxlength="60">
+        <input id="inTime" type="time"  class="hc-input hc-time">
+        <button id="btnAdd" class="btn-add">＋ Add Stall</button>
+      </div>
+    </section>
+
+    <!-- ── STALL GRID ─── -->
+    <section class="stalls-section">
+      <h2 class="sec-title">🎡 My Habit Stalls</h2>
+      <div class="stall-grid" id="stallGrid">
+
+        {% for h in habits %}
+        {% set pct = [h.streak * 12, 100]|min %}
+        <div class="stall {% if h.completed_today %}stall-lit{% endif %}"
+             id="stall-{{ h.id }}"
+             data-id="{{ h.id }}"
+             data-name="{{ h.name }}"
+             data-time="{{ h.habit_time }}"
+             style="--sc:{{ h.color }}">
+
+          <!-- carnival bulbs -->
+          <div class="bulb-row">
+            {% for _ in range(9) %}<span class="bulb"></span>{% endfor %}
+          </div>
+
+          <div class="stall-body">
+            <div class="stall-emoji">{{ h.emoji }}</div>
+            <h3 class="stall-name">{{ h.name }}</h3>
+            <div class="stall-time">⏰ {{ h.habit_time }}</div>
+
+            <!-- streak bar -->
+            <div class="streak-wrap">
+              <div class="streak-bar" style="width:{{ pct }}%"></div>
+            </div>
+
+            <div class="stall-meta">
+              <span class="stall-streak">🔥 {{ h.streak }}d streak</span>
+              <span class="stall-wins">🏆 {{ h.total_completions }}</span>
+            </div>
+
+            <div class="stall-actions">
+              <button class="btn-done {% if h.completed_today %}btn-done-ok{% endif %}"
+                      onclick="completeHabit({{ h.id }}, this)"
+                      {% if h.completed_today %}disabled{% endif %}>
+                {{ '✅ Conquered!' if h.completed_today else '⚔️ Conquer!' }}
+              </button>
+              <button class="btn-del" onclick="deleteHabit({{ h.id }}, this)" title="Delete">🗑</button>
+            </div>
+          </div>
+
+          {% if h.completed_today %}
+          <div class="stall-glow"></div>
+          <div class="sparkle">✨</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+
+        {% if not habits %}
+        <div class="empty-state" id="emptyState">
+          <div class="es-icon">🎪</div>
+          <h3>No stalls yet!</h3>
+          <p>Add your first habit stall above to begin your carnival journey!</p>
+        </div>
+        {% endif %}
+
+      </div><!-- /stall-grid -->
+    </section>
+
+  </main><!-- /app-main -->
+</div><!-- /app-shell -->
+
+<!-- ── LEVEL-UP MODAL ─── -->
+<div class="modal-overlay" id="lvlModal">
+  <div class="modal-card">
+    <canvas id="cfCanvas"></canvas>
+    <div class="modal-content">
+      <div class="modal-icon" id="mIcon">🎊</div>
+      <h2 id="mTitle">LEVEL UP!</h2>
+      <p  id="mBody" >You reached Level 2!</p>
+      <p  id="mSub"  class="modal-sub"></p>
+      <button class="btn-auth" onclick="closeModal()">Awesome! 🚀</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── ALARM BANNER ─── -->
+<div class="alarm-banner" id="alarmBanner">
+  <span class="ab-bell">🔔</span>
+  <div class="ab-txt">
+    <strong id="abTitle">Quest Time!</strong>
+    <small  id="abSub"></small>
+  </div>
+  <button class="ab-close" onclick="HC.dismissAlarm()">✕</button>
+</div>
+
+<!-- ── DATA BRIDGE ─── -->
+<script>
+/* Server-rendered seed data for JavaScript */
+var HC_SEED = {
+  habits: {{ habits | tojson }},
+  user:   {
+    level:   {{ user.level }},
+    xp:      {{ user.xp }},
+    xp_in:   {{ user.xp_in_level }},
+    xp_pct:  {{ user.xp_percent }},
+    xp_need: 100
+  }
+};
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sw-reg.js') }}"></script>
+<script src="{{ url_for('static', filename='js/alarm.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}
